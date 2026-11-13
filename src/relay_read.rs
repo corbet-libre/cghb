@@ -147,13 +147,31 @@ impl GithubRelay {
     /// One issue with all its comments in creation order; `None` only on a definitive 404/410. A pull request
     /// answered under an issue number is an `Http` 422-style rejection, never `None`.
     pub async fn issue_read(&self, repo: &Repo, number: u64) -> Result<Option<ObjectState>> {
+        self.conversation(repo, number, false).await
+    }
+
+    /// A pull request's title, text, author and comments (the issue side of the number); an issue answered under
+    /// a pull request number is the same kind of rejection.
+    pub async fn pull_conversation(&self, repo: &Repo, number: u64) -> Result<Option<ObjectState>> {
+        self.conversation(repo, number, true).await
+    }
+
+    async fn conversation(
+        &self,
+        repo: &Repo,
+        number: u64,
+        pull: bool,
+    ) -> Result<Option<ObjectState>> {
         let Some(raw) = self.issue_raw(repo, number).await? else {
             return Ok(None);
         };
-        if raw.pull_request.is_some() {
+        if raw.pull_request.is_some() != pull {
             return Err(Error::Http {
                 status: 422,
-                message: format!("#{number} is a pull request"),
+                message: format!(
+                    "#{number} is {}a pull request",
+                    if pull { "not " } else { "" }
+                ),
             });
         }
         let mut comments = Vec::new();
