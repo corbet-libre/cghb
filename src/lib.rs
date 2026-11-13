@@ -18,6 +18,7 @@
 
 pub mod native;
 pub mod relay;
+mod relay_read;
 pub mod settings;
 
 /// Declared landing and release capability of this adapter. Never guessed:

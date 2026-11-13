@@ -23,8 +23,20 @@ pub const RELAY_BRANCH_PREFIX: &str = "cforge/";
 pub enum Error {
     /// An argument failed validation before any request was made.
     Invalid(String),
-    /// The request failed. The text never contains a credential.
+    /// The request failed before or without an HTTP answer. The text never contains a credential.
     Api(String),
+    /// GitHub answered with this status. The text never contains a credential.
+    Http { status: u16, message: String },
+}
+
+impl Error {
+    /// The HTTP status of the answer, when there was one.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Error::Http { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for Error {
@@ -32,6 +44,7 @@ impl fmt::Display for Error {
         match self {
             Error::Invalid(m) => write!(f, "invalid argument: {m}"),
             Error::Api(m) => write!(f, "github api: {m}"),
+            Error::Http { status, message } => write!(f, "github api: {message} ({status})"),
         }
     }
 }
@@ -39,14 +52,15 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-fn api(e: octocrab::Error) -> Error {
+pub(crate) fn api(e: octocrab::Error) -> Error {
     // Only the variant's own message: never the request headers.
-    Error::Api(match &e {
-        octocrab::Error::GitHub { source, .. } => {
-            format!("{} ({})", source.message, source.status_code)
-        }
-        other => other.to_string(),
-    })
+    match &e {
+        octocrab::Error::GitHub { source, .. } => Error::Http {
+            status: source.status_code.as_u16(),
+            message: source.message.clone(),
+        },
+        other => Error::Api(other.to_string()),
+    }
 }
 
 /// A string that never prints itself.
@@ -95,7 +109,7 @@ impl Repo {
             _ => Err(Error::Invalid(format!("repository `{full}`"))),
         }
     }
-    fn path(&self) -> String {
+    pub(crate) fn path(&self) -> String {
         format!("/repos/{}/{}", self.owner, self.name)
     }
 }
@@ -157,7 +171,8 @@ struct PullBody<'a> {
 
 /// The relay's GitHub driver.
 pub struct GithubRelay {
-    crab: Octocrab,
+    pub(crate) crab: Octocrab,
+    pub(crate) base: String,
 }
 
 impl fmt::Debug for GithubRelay {
@@ -180,7 +195,10 @@ impl GithubRelay {
         let crab = app
             .installation(InstallationId(creds.installation_id))
             .map_err(api)?;
-        Ok(GithubRelay { crab })
+        Ok(GithubRelay {
+            crab,
+            base: base_uri.trim_end_matches('/').to_owned(),
+        })
     }
 
     /// Metadata read: the commit a branch points at.
