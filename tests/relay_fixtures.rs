@@ -207,3 +207,11 @@ async fn tokens_and_keys_are_never_printed() {
     assert!(shown.contains("Bad credentials"));
     assert!(!shown.contains(TOKEN) && !shown.contains("BEGIN RSA") && !shown.contains("eyJ"));
 }
+
+#[tokio::test]
+async fn the_installation_token_is_exposed_for_a_push_and_never_printed() {
+    let (_s, r, _repo) = server().await;
+    let t = r.installation_token().await.unwrap();
+    assert_eq!(t.expose(), TOKEN);
+    assert!(!format!("{t:?}").contains(TOKEN));
+}

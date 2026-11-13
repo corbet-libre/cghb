@@ -10,6 +10,7 @@ repository = "https://git.corbet.ch/corbet-libre/cghb.git"
 cfrg = { git = "https://git.corbet.ch/corbet-cid/cfrg", rev = "e4d1afbde902928f576cdba590bbf63d6c3cc4d3" }
 cqlt = { git = "https://git.corbet.ch/corbet-cid/cqlt", rev = "0849b9721947eac943e121204a02129b6dd4bedd" }
 octocrab = "0.54.9"
+secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

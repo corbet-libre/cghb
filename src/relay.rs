@@ -70,6 +70,11 @@ impl Redacted {
     pub fn new(value: impl Into<String>) -> Self {
         Redacted(value.into())
     }
+
+    /// The value, for the one caller that must hand it to a git push. Never log it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
 }
 impl fmt::Debug for Redacted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -199,6 +204,14 @@ impl GithubRelay {
             crab,
             base: base_uri.trim_end_matches('/').to_owned(),
         })
+    }
+
+    /// The installation access token (valid about one hour; octocrab caches and renews it). For `git push`
+    /// over HTTPS: the only holder of the App key stays this driver.
+    pub async fn installation_token(&self) -> Result<Redacted> {
+        use secrecy::ExposeSecret;
+        let t = self.crab.installation_token().await.map_err(api)?;
+        Ok(Redacted::new(t.expose_secret()))
     }
 
     /// Metadata read: the commit a branch points at.
