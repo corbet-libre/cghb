@@ -26,7 +26,7 @@ async fn server() -> (MockServer, GithubRelay, Repo) {
     let s = MockServer::start().await;
     // The installation is resolved from the repository owner with the App JWT; no installation id is configured.
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/installation"))
+        .and(path("/repos/example-labs/demo/installation"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 7 })))
         .mount(&s)
         .await;
@@ -41,7 +41,7 @@ async fn server() -> (MockServer, GithubRelay, Repo) {
         .mount(&s)
         .await;
     let relay = GithubRelay::new(&creds(), &s.uri()).unwrap();
-    (s, relay, Repo::parse("corbet-labs/demo").unwrap())
+    (s, relay, Repo::parse("example-labs/demo").unwrap())
 }
 
 fn bearer() -> wiremock::matchers::HeaderRegexMatcher {
@@ -52,7 +52,7 @@ fn bearer() -> wiremock::matchers::HeaderRegexMatcher {
 async fn branch_head_reads_the_sha() {
     let (s, r, repo) = server().await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/git/ref/heads/main"))
+        .and(path("/repos/example-labs/demo/git/ref/heads/main"))
         .and(bearer())
         .respond_with(ResponseTemplate::new(200).set_body_json(fx("ref_get.json")))
         .mount(&s)
@@ -65,7 +65,7 @@ async fn branch_head_reads_the_sha() {
 async fn branch_create_posts_the_ref() {
     let (s, r, repo) = server().await;
     Mock::given(method("POST"))
-        .and(path("/repos/corbet-labs/demo/git/refs"))
+        .and(path("/repos/example-labs/demo/git/refs"))
         .and(bearer())
         .and(body_json(json!({"ref":"refs/heads/cforge/gl-12","sha":"aa218f56b14c9653891f9e74264a383fa43fefbd"})))
         .respond_with(ResponseTemplate::new(201).set_body_json(fx("ref_create.json")))
@@ -100,7 +100,7 @@ async fn branch_create_refuses_a_foreign_branch_before_any_request() {
 async fn issue_create_with_label() {
     let (s, r, repo) = server().await;
     Mock::given(method("POST"))
-        .and(path("/repos/corbet-labs/demo/issues"))
+        .and(path("/repos/example-labs/demo/issues"))
         .and(bearer())
         .and(body_json(
             json!({"title":"Found a bug","body":"text","labels":["contribution"]}),
@@ -114,14 +114,14 @@ async fn issue_create_with_label() {
         .await
         .unwrap();
     assert_eq!(c.number, 42);
-    assert_eq!(c.html_url, "https://github.com/corbet-labs/demo/issues/42");
+    assert_eq!(c.html_url, "https://github.com/example-labs/demo/issues/42");
 }
 
 #[tokio::test]
 async fn comment_posts_the_body() {
     let (s, r, repo) = server().await;
     Mock::given(method("POST"))
-        .and(path("/repos/corbet-labs/demo/issues/42/comments"))
+        .and(path("/repos/example-labs/demo/issues/42/comments"))
         .and(body_json(json!({"body":"Credited note"})))
         .respond_with(ResponseTemplate::new(201).set_body_json(fx("comment_create.json")))
         .expect(1)
@@ -137,7 +137,7 @@ async fn comment_posts_the_body() {
 async fn labels_add_posts_the_names() {
     let (s, r, repo) = server().await;
     Mock::given(method("POST"))
-        .and(path("/repos/corbet-labs/demo/issues/42/labels"))
+        .and(path("/repos/example-labs/demo/issues/42/labels"))
         .and(body_json(json!({"labels":["contribution"]})))
         .respond_with(ResponseTemplate::new(200).set_body_json(fx("labels_add.json")))
         .expect(1)
@@ -152,7 +152,7 @@ async fn labels_add_posts_the_names() {
 async fn issue_close_patches_the_state() {
     let (s, r, repo) = server().await;
     Mock::given(method("PATCH"))
-        .and(path("/repos/corbet-labs/demo/issues/42"))
+        .and(path("/repos/example-labs/demo/issues/42"))
         .and(body_json(json!({"state":"closed"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(fx("state_closed.json")))
         .expect(1)
@@ -165,7 +165,7 @@ async fn issue_close_patches_the_state() {
 async fn pull_open_and_close() {
     let (s, r, repo) = server().await;
     Mock::given(method("POST"))
-        .and(path("/repos/corbet-labs/demo/pulls"))
+        .and(path("/repos/example-labs/demo/pulls"))
         .and(body_json(
             json!({"title":"T","head":"cforge/gl-12","base":"main","body":"B"}),
         ))
@@ -174,7 +174,7 @@ async fn pull_open_and_close() {
         .mount(&s)
         .await;
     Mock::given(method("PATCH"))
-        .and(path("/repos/corbet-labs/demo/pulls/7"))
+        .and(path("/repos/example-labs/demo/pulls/7"))
         .and(body_json(json!({"state":"closed"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(fx("state_closed.json")))
         .expect(1)
@@ -203,7 +203,7 @@ async fn tokens_and_keys_are_never_printed() {
     assert!(!dbg.contains("BEGIN RSA") && !dbg.contains(KEY.lines().nth(1).unwrap()));
     // An API failure carries the provider's message, never a credential.
     Mock::given(method("POST"))
-        .and(path("/repos/corbet-labs/demo/issues"))
+        .and(path("/repos/example-labs/demo/issues"))
         .respond_with(ResponseTemplate::new(401).set_body_json(fx("error_401.json")))
         .mount(&s)
         .await;

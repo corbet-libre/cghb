@@ -1,2 +1,2 @@
-[{"id":501,"html_url":"https://github.com/corbet-labs/demo/issues/42#issuecomment-501","body":"first","user":{"id":1001,"login":"octocat"},"created_at":"2026-11-13T09:31:00Z"},
- {"id":502,"html_url":"https://github.com/corbet-labs/demo/issues/42#issuecomment-502","body":null,"user":{"id":77,"login":"corbet-forge[bot]"},"created_at":"2026-11-13T09:32:00Z"}]
+[{"id":501,"html_url":"https://github.com/example-labs/demo/issues/42#issuecomment-501","body":"first","user":{"id":1001,"login":"octocat"},"created_at":"2026-11-13T09:31:00Z"},
+ {"id":502,"html_url":"https://github.com/example-labs/demo/issues/42#issuecomment-502","body":null,"user":{"id":77,"login":"relay-bot[bot]"},"created_at":"2026-11-13T09:32:00Z"}]

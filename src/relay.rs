@@ -1,6 +1,6 @@
 //! Typed write capabilities for the relay, through GitHub App authentication.
 //!
-//! The GitHub App `corbet-forge` holds Metadata read, Contents write, Issues
+//! The GitHub App `relay-bot` holds Metadata read, Contents write, Issues
 //! write and Pull requests write and nothing else (Bridge design, section 8).
 //! [`octocrab`] mints and refreshes the installation token (JWT, then
 //! `POST /app/installations/{id}/access_tokens`); this module only exposes the

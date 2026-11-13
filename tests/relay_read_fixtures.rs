@@ -18,7 +18,7 @@ async fn server() -> (MockServer, GithubRelay, Repo) {
     let s = MockServer::start().await;
     // The installation is resolved from the repository owner with the App JWT; no installation id is configured.
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/installation"))
+        .and(path("/repos/example-labs/demo/installation"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 7 })))
         .mount(&s)
         .await;
@@ -32,14 +32,14 @@ async fn server() -> (MockServer, GithubRelay, Repo) {
         private_key_pem: Redacted::new(KEY),
     };
     let relay = GithubRelay::new(&creds, &s.uri()).unwrap();
-    (s, relay, Repo::parse("corbet-labs/demo").unwrap())
+    (s, relay, Repo::parse("example-labs/demo").unwrap())
 }
 
 fn status(code: u16, f: &str) -> ResponseTemplate {
     ResponseTemplate::new(code).set_body_json(fx(f))
 }
 
-const ISSUE: &str = "/repos/corbet-labs/demo/issues/42";
+const ISSUE: &str = "/repos/example-labs/demo/issues/42";
 
 #[tokio::test]
 async fn read_returns_the_object_with_its_comments() {
@@ -165,7 +165,7 @@ async fn edit_patches_state_title_labels_and_assignees() {
 async fn comment_edit_and_delete() {
     let (s, r, repo) = server().await;
     Mock::given(method("PATCH"))
-        .and(path("/repos/corbet-labs/demo/issues/comments/501"))
+        .and(path("/repos/example-labs/demo/issues/comments/501"))
         .and(body_json(json!({"body": "edited"})))
         .respond_with(status(200, "comment_create.json"))
         .expect(1)
@@ -173,18 +173,18 @@ async fn comment_edit_and_delete() {
         .await;
     r.comment_edit(&repo, 501, "edited").await.unwrap();
     Mock::given(method("DELETE"))
-        .and(path("/repos/corbet-labs/demo/issues/comments/501"))
+        .and(path("/repos/example-labs/demo/issues/comments/501"))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&s)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/repos/corbet-labs/demo/issues/comments/502"))
+        .and(path("/repos/example-labs/demo/issues/comments/502"))
         .respond_with(status(404, "error_404.json"))
         .mount(&s)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/repos/corbet-labs/demo/issues/comments/503"))
+        .and(path("/repos/example-labs/demo/issues/comments/503"))
         .respond_with(status(403, "error_403.json"))
         .mount(&s)
         .await;
@@ -208,7 +208,7 @@ async fn issue_delete_uses_the_node_id_and_treats_a_missing_issue_as_deleted() {
         .mount(&s)
         .await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/issues/9"))
+        .and(path("/repos/example-labs/demo/issues/9"))
         .respond_with(status(404, "error_404.json"))
         .mount(&s)
         .await;
@@ -230,7 +230,7 @@ async fn issue_delete_uses_the_node_id_and_treats_a_missing_issue_as_deleted() {
 async fn recent_issues_skip_pull_requests_and_find_the_marker() {
     let (s, r, repo) = server().await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/issues"))
+        .and(path("/repos/example-labs/demo/issues"))
         .and(query_param("state", "all"))
         .and(query_param("sort", "created"))
         .respond_with(status(200, "issues_recent.json"))
@@ -254,7 +254,7 @@ async fn maintainer_lookup_and_repo_id() {
     ] {
         Mock::given(method("GET"))
             .and(path(format!(
-                "/repos/corbet-labs/demo/collaborators/{user}/permission"
+                "/repos/example-labs/demo/collaborators/{user}/permission"
             )))
             .respond_with(status(200, file))
             .mount(&s)
@@ -262,7 +262,7 @@ async fn maintainer_lookup_and_repo_id() {
     }
     Mock::given(method("GET"))
         .and(path(
-            "/repos/corbet-labs/demo/collaborators/stranger/permission",
+            "/repos/example-labs/demo/collaborators/stranger/permission",
         ))
         .respond_with(status(404, "error_404.json"))
         .mount(&s)
@@ -271,14 +271,14 @@ async fn maintainer_lookup_and_repo_id() {
     assert!(!r.is_maintainer(&repo, "hubot").await.unwrap());
     assert!(!r.is_maintainer(&repo, "stranger").await.unwrap());
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo"))
+        .and(path("/repos/example-labs/demo"))
         .respond_with(status(200, "repo_get.json"))
         .mount(&s)
         .await;
     assert_eq!(r.repo_id(&repo).await.unwrap(), Some(987_654));
-    let other = Repo::parse("corbet-labs/ghost").unwrap();
+    let other = Repo::parse("example-labs/ghost").unwrap();
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/ghost"))
+        .and(path("/repos/example-labs/ghost"))
         .respond_with(status(404, "error_404.json"))
         .mount(&s)
         .await;
@@ -302,17 +302,17 @@ async fn errors_never_show_a_credential() {
 async fn pull_read_reports_state_merged_and_head() {
     let (s, r, repo) = server().await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/pulls/43"))
+        .and(path("/repos/example-labs/demo/pulls/43"))
         .respond_with(status(200, "pull_get.json"))
         .mount(&s)
         .await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/pulls/44"))
+        .and(path("/repos/example-labs/demo/pulls/44"))
         .respond_with(status(404, "error_404.json"))
         .mount(&s)
         .await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/pulls/45"))
+        .and(path("/repos/example-labs/demo/pulls/45"))
         .respond_with(status(403, "error_403.json"))
         .mount(&s)
         .await;
@@ -332,8 +332,8 @@ async fn pull_read_reports_state_merged_and_head() {
 async fn heads_flow_pull_list_and_branch_delete() {
     let (s, r, repo) = server().await;
     Mock::given(method("GET"))
-        .and(path("/repos/corbet-labs/demo/pulls"))
-        .and(query_param("head", "corbet-labs:cforge/gl-12"))
+        .and(path("/repos/example-labs/demo/pulls"))
+        .and(query_param("head", "example-labs:cforge/gl-12"))
         .and(query_param("state", "all"))
         .respond_with(status(200, "pull_list.json"))
         .mount(&s)
@@ -346,13 +346,13 @@ async fn heads_flow_pull_list_and_branch_delete() {
     assert!(r.pulls_from_branch(&repo, "a/../b").await.is_err());
 
     Mock::given(method("DELETE"))
-        .and(path("/repos/corbet-labs/demo/git/refs/heads/cforge/gl-12"))
+        .and(path("/repos/example-labs/demo/git/refs/heads/cforge/gl-12"))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&s)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/repos/corbet-labs/demo/git/refs/heads/absent"))
+        .and(path("/repos/example-labs/demo/git/refs/heads/absent"))
         .respond_with(
             ResponseTemplate::new(422)
                 .set_body_json(json!({"message": "Reference does not exist"})),
@@ -360,7 +360,7 @@ async fn heads_flow_pull_list_and_branch_delete() {
         .mount(&s)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/repos/corbet-labs/demo/git/refs/heads/protected"))
+        .and(path("/repos/example-labs/demo/git/refs/heads/protected"))
         .respond_with(status(403, "error_403.json"))
         .mount(&s)
         .await;
