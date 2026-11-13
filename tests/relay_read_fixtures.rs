@@ -322,3 +322,50 @@ async fn pull_read_reports_state_merged_and_head() {
         Some(403)
     );
 }
+
+#[tokio::test]
+async fn heads_flow_pull_list_and_branch_delete() {
+    let (s, r, repo) = server().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/corbet-labs/demo/pulls"))
+        .and(query_param("head", "corbet-labs:cforge/gl-12"))
+        .and(query_param("state", "all"))
+        .respond_with(status(200, "pull_list.json"))
+        .mount(&s)
+        .await;
+    let pulls = r.pulls_from_branch(&repo, "cforge/gl-12").await.unwrap();
+    assert_eq!(
+        (pulls[0].number, pulls[0].state.as_str(), pulls[0].merged),
+        (43, "open", false)
+    );
+    assert!(r.pulls_from_branch(&repo, "a/../b").await.is_err());
+
+    Mock::given(method("DELETE"))
+        .and(path("/repos/corbet-labs/demo/git/refs/heads/cforge/gl-12"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/repos/corbet-labs/demo/git/refs/heads/absent"))
+        .respond_with(
+            ResponseTemplate::new(422)
+                .set_body_json(json!({"message": "Reference does not exist"})),
+        )
+        .mount(&s)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/repos/corbet-labs/demo/git/refs/heads/protected"))
+        .respond_with(status(403, "error_403.json"))
+        .mount(&s)
+        .await;
+    assert!(r.branch_delete(&repo, "cforge/gl-12").await.unwrap());
+    assert!(r.branch_delete(&repo, "absent").await.unwrap());
+    assert_eq!(
+        r.branch_delete(&repo, "protected")
+            .await
+            .unwrap_err()
+            .status(),
+        Some(403)
+    );
+}

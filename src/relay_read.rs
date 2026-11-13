@@ -425,3 +425,50 @@ impl GithubRelay {
         }
     }
 }
+
+impl GithubRelay {
+    /// The pull requests (any state, newest first) whose head is `owner:branch` inside the same repository.
+    pub async fn pulls_from_branch(&self, repo: &Repo, branch: &str) -> Result<Vec<PullInfo>> {
+        crate::relay::check_ref_part(branch)?;
+        let owner = repo.path();
+        let owner = owner.trim_start_matches("/repos/");
+        let owner = owner.split('/').next().unwrap_or("");
+        let raw: Vec<RawPull> = self
+            .crab
+            .get(
+                format!("{}/pulls", repo.path()),
+                Some(&[
+                    ("state", "all".to_string()),
+                    ("sort", "created".to_string()),
+                    ("direction", "desc".to_string()),
+                    ("per_page", "10".to_string()),
+                    ("head", format!("{owner}:{branch}")),
+                ]),
+            )
+            .await
+            .map_err(api)?;
+        Ok(raw
+            .into_iter()
+            .map(|p| PullInfo {
+                number: p.number,
+                html_url: p.html_url,
+                state: p.state,
+                merged: p.merged,
+                head_sha: p.head.sha,
+            })
+            .collect())
+    }
+
+    /// `true` when the branch is deleted or was already gone (404/410, or 422 for a ref that does not exist).
+    pub async fn branch_delete(&self, repo: &Repo, branch: &str) -> Result<bool> {
+        crate::relay::check_ref_part(branch)?;
+        let route = format!("{}/git/refs/heads/{branch}", repo.path());
+        let uri = self.crab_uri(&route)?;
+        let resp = self.crab._delete(uri, None::<&()>).await.map_err(api)?;
+        match octocrab::map_github_error(resp).await.map_err(api) {
+            Ok(_) => Ok(true),
+            Err(e) if gone(&e) || e.status() == Some(422) => Ok(true),
+            Err(e) => Err(e),
+        }
+    }
+}

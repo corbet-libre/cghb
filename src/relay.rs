@@ -338,7 +338,7 @@ impl GithubRelay {
     }
 }
 
-fn check_ref_part(name: &str) -> Result<()> {
+pub(crate) fn check_ref_part(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && !name.starts_with('/')
         && !name.ends_with('/')
