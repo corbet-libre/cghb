@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+# throwaway test key, never registered, generated for fixtures
+description = "wiremock test fixture key"
+paths = ['''tests/fixtures/test-app-key\.pem''']
