@@ -14,6 +14,8 @@ use std::fmt;
 use octocrab::models::{AppId, InstallationId};
 use octocrab::Octocrab;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// Prefix of every branch the relay creates on a GitHub copy.
 pub const RELAY_BRANCH_PREFIX: &str = "cforge/";
@@ -82,11 +84,10 @@ impl fmt::Debug for Redacted {
     }
 }
 
-/// App identity: app id, installation id and the PEM private key.
+/// App identity: app id and the PEM private key. The installation is resolved per repository owner (the App is installed in many organisations).
 #[derive(Clone, Debug)]
 pub struct AppCredentials {
     pub app_id: u64,
-    pub installation_id: u64,
     pub private_key_pem: Redacted,
 }
 
@@ -176,7 +177,10 @@ struct PullBody<'a> {
 
 /// The relay's GitHub driver.
 pub struct GithubRelay {
-    pub(crate) crab: Octocrab,
+    /// Authenticated as the App itself (JWT): only used to resolve installations.
+    app: Octocrab,
+    /// Installation clients by repository owner, resolved on first use (`GET /repos/{owner}/{repo}/installation`), kept in memory.
+    installations: Mutex<HashMap<String, Octocrab>>,
     pub(crate) base: String,
 }
 
@@ -187,8 +191,8 @@ impl fmt::Debug for GithubRelay {
 }
 
 impl GithubRelay {
-    /// Authenticates as the App installation. `base_uri` is `https://api.github.com`
-    /// except in tests.
+    /// Authenticates as the App. `base_uri` is `https://api.github.com` except in tests. The installation of each
+    /// repository owner is resolved on first use and cached in memory: no installation id is configured anywhere.
     pub fn new(creds: &AppCredentials, base_uri: &str) -> Result<Self> {
         let app = Octocrab::builder()
             .base_uri(base_uri)
@@ -197,20 +201,53 @@ impl GithubRelay {
             .map_err(api)?
             .build()
             .map_err(api)?;
-        let crab = app
-            .installation(InstallationId(creds.installation_id))
-            .map_err(api)?;
         Ok(GithubRelay {
-            crab,
+            app,
+            installations: Mutex::new(HashMap::new()),
             base: base_uri.trim_end_matches('/').to_owned(),
         })
     }
 
-    /// The installation access token (valid about one hour; octocrab caches and renews it). For `git push`
+    /// The client of the App installation that covers `repo`'s owner (resolved once per owner).
+    pub(crate) async fn crab_for(&self, repo: &Repo) -> Result<Octocrab> {
+        #[derive(Deserialize)]
+        struct Inst {
+            id: u64,
+        }
+        if let Some(c) = self
+            .installations
+            .lock()
+            .expect("installation cache")
+            .get(&repo.owner)
+        {
+            return Ok(c.clone());
+        }
+        let inst: Inst = self
+            .app
+            .get(format!("{}/installation", repo.path()), None::<&()>)
+            .await
+            .map_err(api)?;
+        let crab = self
+            .app
+            .installation(InstallationId(inst.id))
+            .map_err(api)?;
+        self.installations
+            .lock()
+            .expect("installation cache")
+            .insert(repo.owner.clone(), crab.clone());
+        Ok(crab)
+    }
+
+    /// The installation access token for `repo`'s owner (valid about one hour; octocrab caches and renews it). For `git push`
     /// over HTTPS: the only holder of the App key stays this driver.
-    pub async fn installation_token(&self) -> Result<Redacted> {
+    pub async fn installation_token(&self, repo: &Repo) -> Result<Redacted> {
         use secrecy::ExposeSecret;
-        let t = self.crab.installation_token().await.map_err(api)?;
+        let t = self
+            .crab_for(repo)
+            .await?
+            .installation_token()
+            .await
+            .map_err(api)?;
         Ok(Redacted::new(t.expose_secret()))
     }
 
@@ -218,7 +255,8 @@ impl GithubRelay {
     pub async fn branch_head(&self, repo: &Repo, branch: &str) -> Result<String> {
         check_ref_part(branch)?;
         let r: RefBody = self
-            .crab
+            .crab_for(repo)
+            .await?
             .get(
                 format!("{}/git/ref/heads/{branch}", repo.path()),
                 None::<&()>,
@@ -241,7 +279,8 @@ impl GithubRelay {
             sha,
         };
         let _: Ignored = self
-            .crab
+            .crab_for(repo)
+            .await?
             .post(format!("{}/git/refs", repo.path()), Some(&body))
             .await
             .map_err(api)?;
@@ -255,7 +294,8 @@ impl GithubRelay {
         body: &str,
         labels: &[String],
     ) -> Result<Created> {
-        self.crab
+        self.crab_for(repo)
+            .await?
             .post(
                 format!("{}/issues", repo.path()),
                 Some(&IssueBody {
@@ -269,7 +309,8 @@ impl GithubRelay {
     }
 
     pub async fn comment(&self, repo: &Repo, number: u64, body: &str) -> Result<CommentRef> {
-        self.crab
+        self.crab_for(repo)
+            .await?
             .post(
                 format!("{}/issues/{number}/comments", repo.path()),
                 Some(&CommentBody { body }),
@@ -280,7 +321,8 @@ impl GithubRelay {
 
     pub async fn labels_add(&self, repo: &Repo, number: u64, labels: &[String]) -> Result<()> {
         let _: serde_json::Value = self
-            .crab
+            .crab_for(repo)
+            .await?
             .post(
                 format!("{}/issues/{number}/labels", repo.path()),
                 Some(&LabelsBody { labels }),
@@ -292,7 +334,8 @@ impl GithubRelay {
 
     pub async fn issue_close(&self, repo: &Repo, number: u64) -> Result<()> {
         let _: Ignored = self
-            .crab
+            .crab_for(repo)
+            .await?
             .patch(
                 format!("{}/issues/{number}", repo.path()),
                 Some(&StateBody { state: "closed" }),
@@ -311,7 +354,8 @@ impl GithubRelay {
         body: &str,
     ) -> Result<Created> {
         check_ref_part(base)?;
-        self.crab
+        self.crab_for(repo)
+            .await?
             .post(
                 format!("{}/pulls", repo.path()),
                 Some(&PullBody {
@@ -327,7 +371,8 @@ impl GithubRelay {
 
     pub async fn pull_close(&self, repo: &Repo, number: u64) -> Result<()> {
         let _: Ignored = self
-            .crab
+            .crab_for(repo)
+            .await?
             .patch(
                 format!("{}/pulls/{number}", repo.path()),
                 Some(&StateBody { state: "closed" }),

@@ -16,6 +16,12 @@ fn fx(name: &str) -> serde_json::Value {
 
 async fn server() -> (MockServer, GithubRelay, Repo) {
     let s = MockServer::start().await;
+    // The installation is resolved from the repository owner with the App JWT; no installation id is configured.
+    Mock::given(method("GET"))
+        .and(path("/repos/corbet-labs/demo/installation"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 7 })))
+        .mount(&s)
+        .await;
     Mock::given(method("POST"))
         .and(path("/app/installations/7/access_tokens"))
         .respond_with(ResponseTemplate::new(201).set_body_json(fx("access_token.json")))
@@ -23,7 +29,6 @@ async fn server() -> (MockServer, GithubRelay, Repo) {
         .await;
     let creds = AppCredentials {
         app_id: 99,
-        installation_id: 7,
         private_key_pem: Redacted::new(KEY),
     };
     let relay = GithubRelay::new(&creds, &s.uri()).unwrap();

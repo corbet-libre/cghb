@@ -18,13 +18,18 @@ fn fx(name: &str) -> serde_json::Value {
 fn creds() -> AppCredentials {
     AppCredentials {
         app_id: 99,
-        installation_id: 7,
         private_key_pem: Redacted::new(KEY),
     }
 }
 
 async fn server() -> (MockServer, GithubRelay, Repo) {
     let s = MockServer::start().await;
+    // The installation is resolved from the repository owner with the App JWT; no installation id is configured.
+    Mock::given(method("GET"))
+        .and(path("/repos/corbet-labs/demo/installation"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 7 })))
+        .mount(&s)
+        .await;
     Mock::given(method("POST"))
         .and(path("/app/installations/7/access_tokens"))
         // The App JWT authenticates the token request.
@@ -210,8 +215,56 @@ async fn tokens_and_keys_are_never_printed() {
 
 #[tokio::test]
 async fn the_installation_token_is_exposed_for_a_push_and_never_printed() {
-    let (_s, r, _repo) = server().await;
-    let t = r.installation_token().await.unwrap();
+    let (_s, r, repo) = server().await;
+    let t = r.installation_token(&repo).await.unwrap();
     assert_eq!(t.expose(), TOKEN);
     assert!(!format!("{t:?}").contains(TOKEN));
+}
+
+#[tokio::test]
+async fn the_installation_is_resolved_per_owner_once_and_cached() {
+    let s = MockServer::start().await;
+    for (owner, id) in [("org-a", 11), ("org-b", 12)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/{owner}/x/installation")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": id })))
+            .expect(1) // a second repository of the same owner must not ask again
+            .mount(&s)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("/app/installations/{id}/access_tokens")))
+            .respond_with(ResponseTemplate::new(201).set_body_json(fx("access_token.json")))
+            .mount(&s)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/repos/org-a/y/installation"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&s)
+        .await;
+    let r = GithubRelay::new(&creds(), &s.uri()).unwrap();
+    for repo in ["org-a/x", "org-a/y", "org-b/x", "org-a/x"] {
+        let t = r
+            .installation_token(&Repo::parse(repo).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(t.expose(), TOKEN);
+    }
+}
+
+#[tokio::test]
+async fn an_owner_without_the_app_is_refused_with_the_status() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/nobody/x/installation"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "message": "Not Found" })))
+        .mount(&s)
+        .await;
+    let r = GithubRelay::new(&creds(), &s.uri()).unwrap();
+    let e = r
+        .installation_token(&Repo::parse("nobody/x").unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(e.status(), Some(404));
 }

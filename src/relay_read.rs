@@ -133,7 +133,8 @@ fn gone(e: &Error) -> bool {
 impl GithubRelay {
     async fn issue_raw(&self, repo: &Repo, number: u64) -> Result<Option<RawIssue>> {
         match self
-            .crab
+            .crab_for(repo)
+            .await?
             .get::<RawIssue, _, _>(format!("{}/issues/{number}", repo.path()), None::<&()>)
             .await
             .map_err(api)
@@ -177,7 +178,8 @@ impl GithubRelay {
         let mut comments = Vec::new();
         for page in 1..=MAX_COMMENT_PAGES {
             let batch: Vec<RawComment> = match self
-                .crab
+                .crab_for(repo)
+                .await?
                 .get(
                     format!("{}/issues/{number}/comments", repo.path()),
                     Some(&[("per_page", "100".to_string()), ("page", page.to_string())]),
@@ -216,7 +218,8 @@ impl GithubRelay {
         let mut out = Vec::new();
         for page in 1..=MARKER_SEARCH_PAGES {
             let batch: Vec<RawIssue> = self
-                .crab
+                .crab_for(repo)
+                .await?
                 .get(
                     format!("{}/issues", repo.path()),
                     Some(&[
@@ -255,7 +258,8 @@ impl GithubRelay {
                 }),
             };
             let _: Ignored = self
-                .crab
+                .crab_for(repo)
+                .await?
                 .patch(format!("{}/issues/{number}", repo.path()), Some(&body))
                 .await
                 .map_err(api)?;
@@ -267,11 +271,10 @@ impl GithubRelay {
         for label in &patch.labels_remove {
             // An absent label is already removed.
             match self
-                .delete_ok(&format!(
-                    "{}/issues/{number}/labels/{}",
-                    repo.path(),
-                    seg(label)
-                ))
+                .delete_ok(
+                    repo,
+                    &format!("{}/issues/{number}/labels/{}", repo.path(), seg(label)),
+                )
                 .await
             {
                 Ok(_) => {}
@@ -281,7 +284,8 @@ impl GithubRelay {
         if !patch.assignees_add.is_empty() {
             let who: Vec<String> = patch.assignees_add.iter().cloned().collect();
             let _: serde_json::Value = self
-                .crab
+                .crab_for(repo)
+                .await?
                 .post(
                     format!("{}/issues/{number}/assignees", repo.path()),
                     Some(&Assignees { assignees: &who }),
@@ -294,7 +298,8 @@ impl GithubRelay {
             let route = format!("{}/issues/{number}/assignees", repo.path());
             let uri = self.crab_uri(&route)?;
             let resp = self
-                .crab
+                .crab_for(repo)
+                .await?
                 ._delete(uri, Some(&Assignees { assignees: &who }))
                 .await
                 .map_err(api)?;
@@ -305,7 +310,8 @@ impl GithubRelay {
 
     pub async fn comment_edit(&self, repo: &Repo, id: u64, body: &str) -> Result<()> {
         let _: Ignored = self
-            .crab
+            .crab_for(repo)
+            .await?
             .patch(
                 format!("{}/issues/comments/{id}", repo.path()),
                 Some(&BodyOnly { body }),
@@ -317,7 +323,7 @@ impl GithubRelay {
 
     /// `true` when the comment is deleted or was already gone (404/410).
     pub async fn comment_delete(&self, repo: &Repo, id: u64) -> Result<bool> {
-        self.delete_ok(&format!("{}/issues/comments/{id}", repo.path()))
+        self.delete_ok(repo, &format!("{}/issues/comments/{id}", repo.path()))
             .await
     }
 
@@ -331,7 +337,12 @@ impl GithubRelay {
             "query": "mutation($id: ID!) { deleteIssue(input: {issueId: $id}) { clientMutationId } }",
             "variables": { "id": raw.node_id },
         });
-        match self.crab.graphql::<serde_json::Value>(&payload).await {
+        match self
+            .crab_for(repo)
+            .await?
+            .graphql::<serde_json::Value>(&payload)
+            .await
+        {
             Ok(_) => Ok(true),
             Err(octocrab::Error::Graphql { source, .. }) => {
                 let text = source.to_string();
@@ -351,7 +362,8 @@ impl GithubRelay {
     /// Is `login` an admin or maintainer of the repository? A 404 (not a collaborator) is `false`.
     pub async fn is_maintainer(&self, repo: &Repo, login: &str) -> Result<bool> {
         match self
-            .crab
+            .crab_for(repo)
+            .await?
             .get::<RawPermission, _, _>(
                 format!("{}/collaborators/{}/permission", repo.path(), seg(login)),
                 None::<&()>,
@@ -369,7 +381,8 @@ impl GithubRelay {
     /// The immutable repository id of a path, `None` on a definitive 404/410.
     pub async fn repo_id(&self, repo: &Repo) -> Result<Option<u64>> {
         match self
-            .crab
+            .crab_for(repo)
+            .await?
             .get::<RawRepo, _, _>(repo.path(), None::<&()>)
             .await
             .map_err(api)
@@ -386,9 +399,14 @@ impl GithubRelay {
     }
 
     /// `DELETE` where a 404/410 means "already gone": `true` for either outcome of success.
-    async fn delete_ok(&self, route: &str) -> Result<bool> {
+    async fn delete_ok(&self, repo: &Repo, route: &str) -> Result<bool> {
         let uri = self.crab_uri(route)?;
-        let resp = self.crab._delete(uri, None::<&()>).await.map_err(api)?;
+        let resp = self
+            .crab_for(repo)
+            .await?
+            ._delete(uri, None::<&()>)
+            .await
+            .map_err(api)?;
         match octocrab::map_github_error(resp).await.map_err(api) {
             Ok(_) => Ok(true),
             Err(e) if gone(&e) => Ok(true),
@@ -438,7 +456,8 @@ impl GithubRelay {
     /// One pull request: state, merged flag and head sha; `None` on a definitive 404/410.
     pub async fn pull_read(&self, repo: &Repo, number: u64) -> Result<Option<PullInfo>> {
         match self
-            .crab
+            .crab_for(repo)
+            .await?
             .get::<RawPull, _, _>(format!("{}/pulls/{number}", repo.path()), None::<&()>)
             .await
             .map_err(api)
@@ -466,7 +485,8 @@ impl GithubRelay {
         let owner = owner.trim_start_matches("/repos/");
         let owner = owner.split('/').next().unwrap_or("");
         let raw: Vec<RawPull> = self
-            .crab
+            .crab_for(repo)
+            .await?
             .get(
                 format!("{}/pulls", repo.path()),
                 Some(&[
@@ -498,7 +518,12 @@ impl GithubRelay {
         crate::relay::check_ref_part(branch)?;
         let route = format!("{}/git/refs/heads/{branch}", repo.path());
         let uri = self.crab_uri(&route)?;
-        let resp = self.crab._delete(uri, None::<&()>).await.map_err(api)?;
+        let resp = self
+            .crab_for(repo)
+            .await?
+            ._delete(uri, None::<&()>)
+            .await
+            .map_err(api)?;
         match octocrab::map_github_error(resp).await.map_err(api) {
             Ok(_) => Ok(true),
             Err(e) if gone(&e) || e.status() == Some(422) => Ok(true),
