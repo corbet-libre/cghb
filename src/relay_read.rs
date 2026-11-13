@@ -388,11 +388,22 @@ pub struct PullInfo {
     pub state: String,
     pub merged: bool,
     pub head_sha: String,
+    /// The source branch name.
+    pub head_ref: String,
+    /// The base branch name.
+    pub base_ref: String,
 }
 
 #[derive(Deserialize)]
 struct RawHead {
     sha: String,
+    #[serde(rename = "ref", default)]
+    r#ref: String,
+}
+#[derive(Deserialize)]
+struct RawBase {
+    #[serde(rename = "ref", default)]
+    r#ref: String,
 }
 #[derive(Deserialize)]
 struct RawPull {
@@ -402,6 +413,7 @@ struct RawPull {
     #[serde(default)]
     merged: bool,
     head: RawHead,
+    base: Option<RawBase>,
 }
 
 impl GithubRelay {
@@ -419,6 +431,8 @@ impl GithubRelay {
                 state: p.state,
                 merged: p.merged,
                 head_sha: p.head.sha,
+                head_ref: p.head.r#ref,
+                base_ref: p.base.map(|b| b.r#ref).unwrap_or_default(),
             })),
             Err(e) if gone(&e) => Ok(None),
             Err(e) => Err(e),
@@ -455,6 +469,8 @@ impl GithubRelay {
                 state: p.state,
                 merged: p.merged,
                 head_sha: p.head.sha,
+                head_ref: p.head.r#ref,
+                base_ref: p.base.map(|b| b.r#ref).unwrap_or_default(),
             })
             .collect())
     }
