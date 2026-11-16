@@ -1,5 +1,9 @@
 # cghb
 
+<!-- ccid:security:begin (rendered by ccid render; do not edit by hand) -->
+**Security and dependencies:** watched by Renovate (with OSV vulnerability alerts); an update is merged only when its tests pass. See the [security policy](SECURITY.md).
+<!-- ccid:security:end -->
+
 GitHub adapter for cfrg. Holds every GitHub-specific rule (see the crate docs for the rate-limit signals and API quirks); core planners stay forge-independent.
 
 This is one of the four drivers of [cfrg](https://git.corbet.ch/corbet-cid/cfrg): a library crate that talks to GitHub and nothing else.
