@@ -268,3 +268,46 @@ async fn an_owner_without_the_app_is_refused_with_the_status() {
         .unwrap_err();
     assert_eq!(e.status(), Some(404));
 }
+
+#[tokio::test]
+async fn a_404_tells_an_absent_repository_from_a_missing_installation() {
+    let s = MockServer::start().await;
+    for (owner, installed) in [("with-app", true), ("without-app", false)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/{owner}/gone/installation")))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({"message":"Not Found"})))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/orgs/{owner}/installation")))
+            .respond_with(if installed {
+                ResponseTemplate::new(200).set_body_json(json!({ "id": 7 }))
+            } else {
+                ResponseTemplate::new(404).set_body_json(json!({"message":"Not Found"}))
+            })
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/users/{owner}/installation")))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({"message":"Not Found"})))
+            .mount(&s)
+            .await;
+    }
+    let relay = GithubRelay::new(&creds(), &s.uri()).unwrap();
+    let absent = relay
+        .installation_token(&Repo::parse("with-app/gone").unwrap())
+        .await
+        .unwrap_err();
+    assert!(
+        absent.to_string().contains(cghb::relay::REPOSITORY_ABSENT),
+        "{absent}"
+    );
+    let missing = relay
+        .installation_token(&Repo::parse("without-app/gone").unwrap())
+        .await
+        .unwrap_err();
+    assert!(
+        missing.to_string().contains(cghb::relay::APP_NOT_INSTALLED),
+        "{missing}"
+    );
+}

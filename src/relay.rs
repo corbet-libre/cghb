@@ -20,6 +20,11 @@ use std::sync::Mutex;
 /// Prefix of every branch the relay creates on a GitHub copy.
 pub const RELAY_BRANCH_PREFIX: &str = "cforge/";
 
+/// The message of a 404 for a repository that does not exist while the App IS installed on its owner.
+pub const REPOSITORY_ABSENT: &str = "repository not found (the App is installed on the owner)";
+/// The message of a 404 for an owner that does not have the App installed.
+pub const APP_NOT_INSTALLED: &str = "the GitHub App is not installed on the owner";
+
 /// Errors of the relay driver.
 #[derive(Debug)]
 pub enum Error {
@@ -222,11 +227,42 @@ impl GithubRelay {
         {
             return Ok(c.clone());
         }
-        let inst: Inst = self
+        let inst: Inst = match self
             .app
             .get(format!("{}/installation", repo.path()), None::<&()>)
             .await
-            .map_err(api)?;
+        {
+            Ok(inst) => inst,
+            Err(e) => {
+                let e = api(e);
+                if e.status() != Some(404) {
+                    return Err(e);
+                }
+                // GitHub answers 404 for a repository that does not exist AND for an owner without the App. The
+                // owner-level lookup tells them apart: an installed owner means the repository is absent.
+                let owner = &repo.owner;
+                let mut installed = false;
+                for kind in ["orgs", "users"] {
+                    let probe: std::result::Result<Inst, _> = self
+                        .app
+                        .get(format!("/{kind}/{owner}/installation"), None::<&()>)
+                        .await;
+                    if probe.is_ok() {
+                        installed = true;
+                        break;
+                    }
+                }
+                return Err(Error::Http {
+                    status: 404,
+                    message: if installed {
+                        REPOSITORY_ABSENT
+                    } else {
+                        APP_NOT_INSTALLED
+                    }
+                    .into(),
+                });
+            }
+        };
         let crab = self
             .app
             .installation(InstallationId(inst.id))
