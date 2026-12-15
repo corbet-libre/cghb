@@ -327,14 +327,10 @@ pub fn protect(
             return Ok(false);
         }
     }
-    // The mirror principal must be able to bypass the lock, or no mirror works.
-    let me = expect(call(io, dest, "GET", "/user", None, false)?, &[200])?;
-    if !me["login"]
-        .as_str()
-        .is_some_and(|login| login.eq_ignore_ascii_case(&dest.mirror_user))
-    {
-        return Err("GitHub API credential is not the declared mirror principal".into());
-    }
+    // The mirror principal must be able to bypass the lock, or no mirror works: it must be an active admin of the owner (the
+    // ruleset's one bypass actor is OrganizationAdmin). The API credential itself is not asked who it is (`GET /user`): a
+    // GitHub App installation token has no user, so that question can never be answered, and the push that the lock must
+    // let through is the mirror principal's, not the API credential's.
     let membership = expect(
         call(
             io,
@@ -421,12 +417,9 @@ pub fn protect(
             "GitHub did not enforce the receiver lock (tier capability); no mirror enabled".into(),
         );
     }
-    // GitHub says whether the calling credential is exempt from the ruleset.
-    if locked["current_user_can_bypass"] != "always" {
-        return Err(
-            "GitHub mirror credential cannot bypass the receiver lock; no mirror enabled".into(),
-        );
-    }
+    // Who may push through the lock is settled above: its one bypass actor is OrganizationAdmin (`is_lock`) and the mirror
+    // principal is an active admin. `current_user_can_bypass` would describe the API credential instead, which under a
+    // GitHub App installation token is the App, not the principal whose push the lock must admit: it is not consulted.
     // No other protected branch: classic protection blocks deletion too.
     let response = call(
         io,
@@ -597,10 +590,7 @@ mod tests {
     }
 
     fn principal() -> Vec<(u16, Value)> {
-        vec![
-            (200, json!({"login":"Bot"})),
-            (200, json!({"role":"admin","state":"active"})),
-        ]
+        vec![(200, json!({"role":"admin","state":"active"}))]
     }
 
     #[test]
@@ -616,11 +606,11 @@ mod tests {
         let mut io = Script::new(answers);
         assert!(protect(&mut io, &repo, &dest, true).unwrap());
         // The created ruleset is read back before it counts.
-        assert_eq!(io.methods(), ["GET", "GET", "GET", "POST", "GET", "GET"]);
-        assert_eq!(io.asked[4].1, "/repos/team/repo/rulesets/5");
-        assert_eq!(io.asked[3].1, "/repos/team/repo/rulesets");
+        assert_eq!(io.methods(), ["GET", "GET", "POST", "GET", "GET"]);
+        assert_eq!(io.asked[3].1, "/repos/team/repo/rulesets/5");
+        assert_eq!(io.asked[2].1, "/repos/team/repo/rulesets");
         assert_eq!(
-            io.asked[3].2.as_ref().unwrap()["conditions"]["ref_name"]["include"],
+            io.asked[2].2.as_ref().unwrap()["conditions"]["ref_name"]["include"],
             json!(["~DEFAULT_BRANCH"])
         );
     }
@@ -632,7 +622,7 @@ mod tests {
         answers.push((200, json!([])));
         let mut io = Script::new(answers);
         assert!(!protect(&mut io, &repo, &dest, false).unwrap());
-        assert_eq!(io.methods(), ["GET", "GET", "GET"]);
+        assert_eq!(io.methods(), ["GET", "GET"]);
 
         let mut answers = principal();
         answers.extend([
@@ -660,8 +650,8 @@ mod tests {
         ]);
         let mut io = Script::new(answers);
         assert!(protect(&mut io, &repo, &dest, true).unwrap());
-        assert_eq!(io.asked[4].0, "PUT");
-        assert_eq!(io.asked[4].1, "/repos/team/repo/rulesets/5");
+        assert_eq!(io.asked[3].0, "PUT");
+        assert_eq!(io.asked[3].1, "/repos/team/repo/rulesets/5");
     }
 
     #[test]
@@ -679,18 +669,17 @@ mod tests {
             (200, json!([{"name":"main"},{"name":"release"}])),
         ]);
         assert!(protect(&mut Script::new(answers), &repo, &dest, true).is_err());
-        // The credential is somebody else, or not an owner.
-        let answers = vec![(200, json!({"login":"someone"}))];
+        // The mirror principal is not an owner, or not active.
+        let answers = vec![(200, json!({"role":"member","state":"active"}))];
         assert!(protect(&mut Script::new(answers), &repo, &dest, true).is_err());
-        let answers = vec![
-            (200, json!({"login":"bot"})),
-            (200, json!({"role":"member","state":"active"})),
-        ];
+        let answers = vec![(200, json!({"role":"admin","state":"pending"}))];
         assert!(protect(&mut Script::new(answers), &repo, &dest, true).is_err());
     }
 
     #[test]
-    fn a_credential_that_cannot_bypass_the_lock_stops_the_enrollment() {
+    fn the_api_credential_need_not_bypass_the_lock_itself() {
+        // Under a GitHub App installation token the calling credential is the App, which is no bypass actor; the push the
+        // lock must admit is the mirror principal's, an active organisation admin (the lock's one bypass actor).
         let (repo, dest) = dest(false, None);
         for bypass in ["never", "pull_requests_only"] {
             let mut weak = installed();
@@ -699,8 +688,12 @@ mod tests {
             answers.extend([
                 (200, json!([{"id":5,"name":LOCK_NAME,"source_type":"Repository","target":"branch","enforcement":"active"}])),
                 (200, weak),
+                (200, json!([{"name":"main"}])),
             ]);
-            assert!(protect(&mut Script::new(answers), &repo, &dest, true).is_err());
+            let mut io = Script::new(answers);
+            assert!(protect(&mut io, &repo, &dest, true).unwrap());
+            assert!(io.methods().iter().all(|m| *m == "GET"));
+            assert!(io.asked.iter().all(|a| a.1 != "/user"));
         }
     }
 
