@@ -7,8 +7,8 @@ description = "GitHub adapter for cfrg: roles, grants, evidence, profile"
 repository = "https://git.corbet.ch/corbet-libre/cghb.git"
 
 [dependencies]
-cfrg = { git = "https://git.corbet.ch/corbet-cid/cfrg", rev = "03cd9a6b615299b5af5feb51d47b2ac9ef657a94" }
-cqlt = { git = "https://git.corbet.ch/corbet-cid/cqlt", rev = "0849b9721947eac943e121204a02129b6dd4bedd" }
+cfrg = { git = "https://git.corbet.ch/corbet-forge/cfrg", rev = "03cd9a6b615299b5af5feb51d47b2ac9ef657a94" }
+cqlt = { git = "https://git.corbet.ch/corbet-forge/cqlt", rev = "0849b9721947eac943e121204a02129b6dd4bedd" }
 octocrab = "0.54.9"
 secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
@@ -26,3 +26,6 @@ unimplemented = "deny"
 [dev-dependencies]
 tokio = "1.54.1"
 wiremock = "0.6.5"
+
+[patch."https://git.corbet.ch/corbet-cid/cqlt"]
+cqlt = { git = "https://git.corbet.ch/corbet-forge/cqlt", rev = "0849b9721947eac943e121204a02129b6dd4bedd" }
